@@ -13,7 +13,7 @@ from .indicators import add_htf_indicators, add_ltf_indicators
 from .market_data import MarketData
 from .risk import RiskManager
 from .storage import Storage
-from .strategy import evaluate_entry, trend_broken
+from .strategy import evaluate_entry, exit_signal
 
 
 def _iso(ts: float) -> str:
@@ -142,9 +142,10 @@ class Engine:
         self.db.set_state("last_bar", last_bars)
 
         held = [p for p in self.db.get_open_positions() if p["symbol"] == symbol]
+        reason = exit_signal(ltf, self.cfg)
         for pos in held:
-            if trend_broken(ltf):
-                self.close_position(pos, "trend_exit", exec_price, exec_price)
+            if reason and int(pos["entry_bar_ts"]) < bar_ts:
+                self.close_position(pos, reason, exec_price, exec_price)
         if held:
             return  # مركز واحد لكل رمز
 
@@ -250,7 +251,7 @@ class Engine:
             self.close_position(pos, "take_profit", pos["take_profit"], price)
             return
         bars_held = (now - pos["entry_time"]) / self.tf_s
-        if bars_held >= self.cfg.max_hold_bars:
+        if bars_held >= self.cfg.hold_bars:
             self.close_position(pos, "time_stop", price, price)
             return
         # 3) نقل الوقف إلى التعادل بعد ربح 1R

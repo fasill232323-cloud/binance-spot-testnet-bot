@@ -19,7 +19,7 @@ import pandas as pd
 from bot.indicators import add_htf_indicators, add_ltf_indicators
 from bot.risk import RiskManager
 from bot.storage import Storage
-from bot.strategy import evaluate_entry
+from bot.strategy import evaluate_entry, exit_signal
 
 _SILENT = logging.getLogger("backtest.silent")
 _SILENT.addHandler(logging.NullHandler())
@@ -82,8 +82,14 @@ class Backtester:
             htf_idx = np.searchsorted(htf_close, ltf_close, side="right") - 1
             self.sym[symbol] = {"ltf": ltf, "htf": htf, "htf_idx": htf_idx,
                                 "pos_by_ts": {int(t): i for i, t in enumerate(ltf["ts"].values)},
-                                "breakout": (ltf["close"] > ltf["prior_high"]).to_numpy(copy=True)}
+                                "breakout": self._prefilter(ltf)}
         self.timeline = sorted(set().union(*[set(s["pos_by_ts"]) for s in self.sym.values()]))
+
+    def _prefilter(self, ltf: pd.DataFrame) -> np.ndarray:
+        """شرط لازم رخيص لكل استراتيجية؛ يتخطى الحساب المكلف دون تغيير النتيجة."""
+        if self.cfg.strategy == "meanrev":
+            return (ltf["rsi_mr"] < self.cfg.mr_rsi_entry).to_numpy(copy=True)
+        return (ltf["close"] > ltf["prior_high"]).to_numpy(copy=True)
 
     def run(self) -> Dict[str, pd.DataFrame]:
         cfg = self.cfg
@@ -162,16 +168,16 @@ class Backtester:
                     px = max(o, pos.take_profit)
                     close(pos, px, "take_profit", pos.take_profit, close_time)
                     continue
-                if i - pos.entry_idx + 1 >= cfg.max_hold_bars:
+                if i - pos.entry_idx + 1 >= cfg.hold_bars:
                     close(pos, c, "time_stop", c, close_time)
                     continue
                 r_unit = pos.entry_price - pos.initial_stop
                 breakeven = pos.entry_price * (1 + 2 * cfg.fee_rate)
                 if pos.stop < breakeven and h >= pos.entry_price + cfg.breakeven_at_r * r_unit:
                     pos.stop = breakeven
-                ema_slow = bar["ema_slow"]
-                if pd.notna(ema_slow) and c < ema_slow:
-                    pos.pending_exit = "trend_exit"
+                reason = exit_signal(self.sym[symbol]["ltf"].iloc[i: i + 1], cfg)
+                if reason:
+                    pos.pending_exit = reason
 
             for symbol, (i, bar) in rows.items():
                 last_close[symbol] = float(bar["close"])

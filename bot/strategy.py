@@ -1,7 +1,7 @@
 """استراتيجية: اتجاه على الإطار الأعلى + زخم/اختراق على الإطار الأدنى + فلاتر تذبذب وسيولة.
 Long-only (Spot). كل الشروط تُقيَّم على شموع مغلقة فقط."""
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 import pandas as pd
 
@@ -18,10 +18,55 @@ class Signal:
 
 
 def _min_bars(cfg) -> int:
-    return max(cfg.ema_slow, cfg.squeeze_lookback + cfg.bb_period, cfg.volume_ma, 60) + 5
+    return max(cfg.ema_slow, cfg.squeeze_lookback + cfg.bb_period, cfg.volume_ma, cfg.mr_trend_ema, 60) + 5
+
+
+def _liquidity_blocks(liq: Dict[str, float], cfg) -> List[str]:
+    blocks = []
+    if liq["spread_bps"] > cfg.max_spread_bps:
+        blocks.append(f"spread_too_wide({liq['spread_bps']:.1f}bps)")
+    if liq["quote_volume_24h"] < cfg.min_quote_volume_24h:
+        blocks.append("low_24h_volume")
+    if liq["ask_depth_quote"] < cfg.min_book_depth_quote or liq["bid_depth_quote"] < cfg.min_book_depth_quote:
+        blocks.append("thin_order_book")
+    return blocks
 
 
 def evaluate_entry(ltf: pd.DataFrame, htf: pd.DataFrame, liq: Dict[str, float], cfg) -> Signal:
+    if cfg.strategy == "meanrev":
+        return evaluate_meanrev(ltf, htf, liq, cfg)
+    return evaluate_breakout(ltf, htf, liq, cfg)
+
+
+def evaluate_meanrev(ltf: pd.DataFrame, htf: pd.DataFrame, liq: Dict[str, float], cfg) -> Signal:
+    """شراء تصحيح قصير (RSI(2) منخفض جدًا) بشرط أن الاتجاه صاعد على الإطارين."""
+    if len(ltf) < _min_bars(cfg) or len(htf) < cfg.trend_ema_slow + cfg.trend_slope_bars + 5:
+        return Signal("NONE", ["insufficient_history"])
+    row = ltf.iloc[-1]
+    h, h_prev = htf.iloc[-1], htf.iloc[-1 - cfg.trend_slope_bars]
+    for col in ("rsi_mr", "ema_trend", "atr", "atr_pct"):
+        if pd.isna(row[col]):
+            return Signal("NONE", [f"nan_{col}"])
+    blocks: List[str] = []
+    if not (h["close"] > h["ema_slow"] and h["ema_slow"] > h_prev["ema_slow"]):
+        blocks.append("htf_not_uptrend")
+    if not row["close"] > row["ema_trend"]:
+        blocks.append("below_ltf_trend_ema")
+    if not row["rsi_mr"] < cfg.mr_rsi_entry:
+        blocks.append(f"no_oversold_pullback({row['rsi_mr']:.1f})")
+    if not (cfg.min_atr_pct <= row["atr_pct"] <= cfg.max_atr_pct):
+        blocks.append(f"atr_pct_out_of_range({row['atr_pct']:.4f})")
+    blocks += _liquidity_blocks(liq, cfg)
+    if blocks:
+        return Signal("NONE", blocks, bar_ts=int(row["ts"]))
+    price = float(row["close"])
+    risk_per_unit = cfg.mr_atr_stop_mult * float(row["atr"])
+    return Signal("BUY", ["uptrend+oversold_pullback"], price=price, stop=price - risk_per_unit,
+                  take_profit=price + cfg.mr_take_profit_r * risk_per_unit, atr=float(row["atr"]),
+                  bar_ts=int(row["ts"]))
+
+
+def evaluate_breakout(ltf: pd.DataFrame, htf: pd.DataFrame, liq: Dict[str, float], cfg) -> Signal:
     if len(ltf) < _min_bars(cfg) or len(htf) < cfg.trend_ema_slow + cfg.trend_slope_bars + 5:
         return Signal("NONE", ["insufficient_history"])
 
@@ -58,12 +103,7 @@ def evaluate_entry(ltf: pd.DataFrame, htf: pd.DataFrame, liq: Dict[str, float], 
         blocks.append("volatility_squeeze")
 
     # 5) السيولة والسبريد
-    if liq["spread_bps"] > cfg.max_spread_bps:
-        blocks.append(f"spread_too_wide({liq['spread_bps']:.1f}bps)")
-    if liq["quote_volume_24h"] < cfg.min_quote_volume_24h:
-        blocks.append("low_24h_volume")
-    if liq["ask_depth_quote"] < cfg.min_book_depth_quote or liq["bid_depth_quote"] < cfg.min_book_depth_quote:
-        blocks.append("thin_order_book")
+    blocks += _liquidity_blocks(liq, cfg)
 
     for col in ("ema_fast", "ema_slow", "rsi", "atr", "macd_hist", "bb_width_q", "vol_ma", "prior_high"):
         if pd.isna(row[col]):
@@ -79,7 +119,15 @@ def evaluate_entry(ltf: pd.DataFrame, htf: pd.DataFrame, liq: Dict[str, float], 
                   bar_ts=int(row["ts"]))
 
 
-def trend_broken(ltf: pd.DataFrame) -> bool:
-    """خروج مبكر: إغلاق شمعة تحت EMA البطيء على الإطار الأدنى."""
+def exit_signal(ltf: pd.DataFrame, cfg) -> Optional[str]:
+    """خروج بالإشارة عند إغلاق الشمعة (يُنفَّذ فورًا في الحي، وعند افتتاح التالية في المحاكاة)."""
     row = ltf.iloc[-1]
-    return bool(pd.notna(row["ema_slow"]) and row["close"] < row["ema_slow"])
+    if cfg.strategy == "meanrev":
+        if pd.notna(row["rsi_mr"]) and row["rsi_mr"] > cfg.mr_rsi_exit:
+            return "mr_exit_rsi"
+        if pd.notna(row["ema_exit"]) and row["close"] > row["ema_exit"]:
+            return "mr_exit_ema"
+        return None
+    if pd.notna(row["ema_slow"]) and row["close"] < row["ema_slow"]:
+        return "trend_exit"
+    return None

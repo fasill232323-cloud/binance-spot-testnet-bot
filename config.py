@@ -57,7 +57,17 @@ class Config:
     max_total_drawdown_pct: float = field(default_factory=lambda: _float("MAX_TOTAL_DRAWDOWN_PCT", 0.06))
     flatten_on_daily_stop: bool = field(default_factory=lambda: _bool("FLATTEN_ON_DAILY_STOP", True))
 
-    # الاستراتيجية
+    # الاستراتيجية: breakout (اختراق بزخم) | meanrev (شراء التصحيح داخل اتجاه صاعد)
+    strategy: str = field(default_factory=lambda: _str("STRATEGY", "breakout").lower())
+    # معاملات meanrev
+    mr_rsi_period: int = 2
+    mr_rsi_entry: float = 10.0          # دخول عندما RSI(2) أقل من هذا
+    mr_rsi_exit: float = 70.0           # خروج عندما RSI(2) أعلى من هذا
+    mr_exit_ema: int = 5                # أو عندما يغلق السعر فوق EMA(5)
+    mr_trend_ema: int = 200             # السعر فوق EMA200 على الإطار نفسه
+    mr_atr_stop_mult: float = 2.5
+    mr_take_profit_r: float = 3.0
+    mr_max_hold_bars: int = 24
     ema_fast: int = 20
     ema_slow: int = 50
     trend_ema_fast: int = 50
@@ -100,9 +110,15 @@ class Config:
     db_path: str = field(default_factory=lambda: _str("DB_PATH", "data/bot.sqlite3"))
     log_dir: str = field(default_factory=lambda: _str("LOG_DIR", "logs"))
 
+    @property
+    def hold_bars(self) -> int:
+        return self.mr_max_hold_bars if self.strategy == "meanrev" else self.max_hold_bars
+
     def validate(self) -> None:
         if not self.use_testnet:
             raise ValueError("USE_TESTNET=false مرفوض في هذه المرحلة: البوت مخصص لـ Testnet فقط.")
+        if self.strategy not in ("breakout", "meanrev"):
+            raise ValueError("STRATEGY يجب أن يكون breakout أو meanrev")
         if self.signal_data_source not in ("testnet", "mainnet"):
             raise ValueError("SIGNAL_DATA_SOURCE يجب أن يكون testnet أو mainnet")
         if not self.dry_run and (not self.api_key or not self.api_secret):

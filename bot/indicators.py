@@ -49,6 +49,9 @@ def add_ltf_indicators(df: pd.DataFrame, cfg) -> pd.DataFrame:
     out["bb_width_q"] = out["bb_width"].rolling(cfg.squeeze_lookback).quantile(cfg.squeeze_percentile)
     out["vol_ma"] = out["volume"].rolling(cfg.volume_ma).mean()
     out["prior_high"] = out["high"].shift(1).rolling(cfg.breakout_lookback).max()
+    out["rsi_mr"] = rsi(out["close"], cfg.mr_rsi_period)
+    out["ema_exit"] = ema(out["close"], cfg.mr_exit_ema)
+    out["ema_trend"] = ema(out["close"], cfg.mr_trend_ema)
     return out
 
 

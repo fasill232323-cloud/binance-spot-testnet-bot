@@ -191,7 +191,7 @@ def force_buy(monkeypatch, price=100.0):
         return Signal("BUY", ["forced"], price=price, stop=price * 0.98, take_profit=price * 1.04,
                       atr=price * 0.0133, bar_ts=int(ltf["ts"].iloc[-1]))
     monkeypatch.setattr(engine_mod, "evaluate_entry", fake_eval)
-    monkeypatch.setattr(engine_mod, "trend_broken", lambda ltf: False)
+    monkeypatch.setattr(engine_mod, "exit_signal", lambda ltf, cfg: None)
 
 
 def test_engine_dry_run_entry_then_stop(tmp_path, monkeypatch):
