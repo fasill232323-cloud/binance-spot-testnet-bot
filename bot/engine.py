@@ -86,6 +86,33 @@ class Engine:
         self.log.info("STOPPED. open positions: "
                       f"{[(p['id'], p['symbol']) for p in self.db.get_open_positions()]}")
 
+    def run_once(self) -> int:
+        """دورة واحدة ثم خروج (للتشغيل المجدول كل 15 دقيقة، مثل GitHub Actions).
+        الحالة كلها في SQLite، وأوامر الوقف على المنصة تحمي المراكز بين التشغيلات."""
+        code = 0
+        try:
+            self.startup()
+            now = time.time()
+            if now >= self.end_time:
+                self.log.info("run period finished -> flattening")
+                self.flatten("end_of_test")
+            else:
+                self.cycle(now)
+        except ExecutionUncertain as exc:
+            self.log.error(f"execution uncertain for {exc}; entries blocked until reconcile")
+        except ccxt.AuthenticationError as exc:
+            self.log.critical(f"authentication error: {exc}")
+            code = 2
+        except Exception as exc:
+            self.log.exception(f"cycle error: {exc}")
+            code = 1
+        finally:
+            open_pos = self.db.get_open_positions()
+            self.log.info(f"tick done: cash={self.risk.cash:.2f} open={[(p['id'], p['symbol']) for p in open_pos]}")
+            self.db.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            self.db.conn.close()
+        return code
+
     def _stop(self, *_: Any) -> None:
         self.log.warning("stop signal received; exiting after current cycle (positions keep exchange stops)")
         self.running = False

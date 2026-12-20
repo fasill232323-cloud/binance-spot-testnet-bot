@@ -1,5 +1,6 @@
 """نقطة التشغيل.
   python main.py                      تشغيل البوت (DRY_RUN افتراضيًا)
+  python main.py --once               دورة واحدة ثم خروج (للتشغيل المجدول)
   python main.py --status             عرض حالة المخاطر والمراكز
   python main.py --reset-kill-switch  إعادة تفعيل البوت بعد Kill Switch (قرار يدوي واعٍ)
 """
@@ -28,6 +29,7 @@ def acquire_single_instance_lock(path: str):
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--status", action="store_true")
+    parser.add_argument("--once", action="store_true")
     parser.add_argument("--reset-kill-switch", action="store_true")
     args = parser.parse_args()
 
@@ -59,6 +61,10 @@ def main() -> None:
     else:
         log.warning("DRY_RUN=false: REAL orders will be sent to Binance SPOT TESTNET.")
     try:
+        if args.once:
+            code = Engine(cfg, log).run_once()
+            lock.close()
+            sys.exit(code)
         Engine(cfg, log).run()
     finally:
         lock.close()

@@ -259,3 +259,16 @@ def test_engine_flatten_on_daily_stop(tmp_path, monkeypatch):
     closed = eng.db.get_closed_positions()
     assert closed and closed[0]["exit_reason"] == "daily_max_loss"
     assert eng.risk.can_open(time.time(), 0) == (False, "daily_max_loss_reached")
+
+
+def test_run_once_persists_state_between_runs(tmp_path, monkeypatch):
+    force_buy(monkeypatch)
+    cfg = make_cfg(tmp_path)
+    ex = FakeExchange()
+    assert Engine(cfg, LOG, trading_exchange=ex, data_exchange=ex).run_once() == 0
+    eng2 = Engine(cfg, LOG, trading_exchange=ex, data_exchange=ex)  # تشغيل لاحق: قاعدة البيانات نفسها
+    assert len(eng2.db.get_open_positions()) == 1
+    ex.price = 97.5
+    assert eng2.run_once() == 0
+    closed = Storage(cfg.db_path).get_closed_positions()
+    assert len(closed) == 1 and closed[0]["exit_reason"] == "stop_loss"
