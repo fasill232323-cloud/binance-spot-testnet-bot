@@ -1,0 +1,10 @@
+cash                 1000.0
+peak_equity          1000.0
+day                  None
+day_start_equity     None
+halted_day           
+consecutive_losses   0
+cooldown_until       0.0
+kill_switch          False
+uncertain_orders     False
+run_started          None
