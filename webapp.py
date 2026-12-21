@@ -1,6 +1,7 @@
 """نقطة تشغيل للبوت عبر الويب (لخادم PythonAnywhere المجاني الذي لا يسمح بالمهام المجدولة).
 GitHub Actions يطلب /tick مرة يوميًا، فيشغّل run_daily.sh هنا (خادم أوروبي غير محظور من Binance).
 آمن للتكرار: البوت لا يتصرف إلا على شمعة يومية جديدة مغلقة، ومع ذلك هناك فاصل 10 دقائق بين التشغيلات."""
+import hashlib
 import pathlib
 import re
 import subprocess
@@ -11,6 +12,13 @@ from flask import Flask, Response
 app = Flask(__name__)
 BASE = pathlib.Path(__file__).resolve().parent
 MIN_GAP_S = 600
+# بصمة النسخة المحمّلة: run_bot.sh يعيد تحميل الموقع إذا تغيّر webapp.py بعد git pull
+try:
+    (BASE / "data").mkdir(parents=True, exist_ok=True)
+    (BASE / "data" / "webapp_loaded_hash").write_text(
+        hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest())
+except OSError:
+    pass
 # لا نعرض المبالغ في الرد (المستودع عام)
 _REDACT = re.compile(r"((?:cash|equity|qty|free \w+)=)[-0-9.]+")
 
