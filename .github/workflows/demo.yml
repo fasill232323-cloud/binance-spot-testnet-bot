@@ -1,0 +1,30 @@
+# عرض تجريبي على Binance TESTNET (فلوس وهمية): يوقظ البوت بعد إغلاق كل شمعة 4 ساعات.
+name: demo-tick
+
+on:
+  schedule:
+    - cron: "7 */4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: demo-tick
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Wake the demo bot
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -sS -o out.txt -w "%{http_code}" --max-time 280 \
+              https://khaledsuhail23.eu.pythonanywhere.com/tick_demo) || code=000
+            cat out.txt || true; echo; echo "HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 60
+          done
+          exit 1
