@@ -2,7 +2,11 @@
 import os
 import time
 
+import sys
+
 import requests
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 URL = "https://api.binance.com/api/v3/exchangeInfo"
 print("proxy env:", bool(os.getenv("https_proxy") or os.getenv("HTTPS_PROXY")))
@@ -17,7 +21,8 @@ for name, url, timeout in [("one_symbol", URL + "?symbol=BTCUSDT", 30),
         print(f"{name}: FAIL {type(e).__name__} {str(e)[:150]} {time.time()-t:.1f}s")
 try:
     import ccxt
-    ex = ccxt.binance({"timeout": 90000, "options": {"defaultType": "spot", "fetchMarkets": ["spot"]}})
+    from bot.exchange import _proxy_config
+    ex = ccxt.binance({**_proxy_config(), "timeout": 90000, "options": {"defaultType": "spot", "fetchMarkets": ["spot"]}})
     t = time.time()
     ex.load_markets()
     print(f"ccxt: OK {len(ex.markets)} markets {time.time()-t:.1f}s")

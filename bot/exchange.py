@@ -1,12 +1,20 @@
 """إنشاء عملاء ccxt + غلاف إعادة محاولة لطلبات القراءة فقط (آمنة للتكرار)."""
+import os
 import time
 from typing import Any, Callable
 
 import ccxt
 
 
+def _proxy_config() -> dict:
+    """ccxt لا يقرأ متغيرات البروكسي من البيئة تلقائيًا (مثل خوادم PythonAnywhere)."""
+    proxy = os.getenv("HTTPS_PROXY") or os.getenv("https_proxy")
+    return {"httpsProxy": proxy} if proxy else {}
+
+
 def build_trading_exchange(cfg) -> ccxt.binance:
     ex = ccxt.binance({
+        **_proxy_config(),
         "apiKey": cfg.api_key or None,
         "secret": cfg.api_secret or None,
         "enableRateLimit": True,
@@ -23,7 +31,7 @@ def build_data_exchange(cfg, trading_exchange: ccxt.binance) -> ccxt.binance:
     if cfg.signal_data_source == "testnet":
         return trading_exchange
     # بيانات عامة من الحساب الحقيقي بلا مفاتيح إطلاقًا (قراءة فقط)
-    return ccxt.binance({"enableRateLimit": True, "timeout": 15000,
+    return ccxt.binance({**_proxy_config(), "enableRateLimit": True, "timeout": 15000,
                         "options": {"defaultType": "spot", "fetchMarkets": ["spot"]}})
 
 
