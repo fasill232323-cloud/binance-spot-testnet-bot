@@ -30,14 +30,30 @@ def _str(name: str, default: str) -> str:
     return default if value is None or value.strip() == "" else value.strip()
 
 
+def _testnet_env() -> bool:
+    return _bool("USE_TESTNET", True)
+
+
+def _key(kind: str) -> str:
+    """مفاتيح Testnet ومفاتيح الحساب الحقيقي منفصلة تمامًا حتى لا يُخلط بينها."""
+    prefix = "BINANCE_TESTNET_API_" if _testnet_env() else "BINANCE_API_"
+    return _str(prefix + kind, "")
+
+
+# سقف صلب لرأس المال في الحساب الحقيقي (USDT). لا يُغيَّر من .env عمدًا.
+MAX_LIVE_CAPITAL_USDT = 100.0
+LIVE_CONFIRM_PHRASE = "YES_REAL_MONEY"
+
+
 def _list(name: str, default: str) -> List[str]:
     return [s.strip().upper() for s in _str(name, default).split(",") if s.strip()]
 
 
 @dataclass(frozen=True)
 class Config:
-    api_key: str = field(default_factory=lambda: _str("BINANCE_TESTNET_API_KEY", ""), repr=False)
-    api_secret: str = field(default_factory=lambda: _str("BINANCE_TESTNET_API_SECRET", ""), repr=False)
+    api_key: str = field(default_factory=lambda: _key("KEY"), repr=False)
+    api_secret: str = field(default_factory=lambda: _key("SECRET"), repr=False)
+    live_confirm: str = field(default_factory=lambda: _str("LIVE_TRADING_CONFIRM", ""), repr=False)
     dry_run: bool = field(default_factory=lambda: _bool("DRY_RUN", True))
     use_testnet: bool = field(default_factory=lambda: _bool("USE_TESTNET", True))
     signal_data_source: str = field(default_factory=lambda: _str("SIGNAL_DATA_SOURCE", "testnet").lower())
@@ -58,7 +74,11 @@ class Config:
     flatten_on_daily_stop: bool = field(default_factory=lambda: _bool("FLATTEN_ON_DAILY_STOP", True))
 
     # الاستراتيجية: breakout (اختراق بزخم) | meanrev (شراء التصحيح داخل اتجاه صاعد)
+    #             | sma_trend (يومي: امتلاك العملة ما دام الإغلاق فوق متوسط N يوم)
     strategy: str = field(default_factory=lambda: _str("STRATEGY", "breakout").lower())
+    # معاملات sma_trend
+    sma_period: int = field(default_factory=lambda: _int("SMA_PERIOD", 200))
+    sma_stop_pct: float = field(default_factory=lambda: _float("SMA_STOP_PCT", 0.35))  # وقف كارثي فقط
     # معاملات meanrev
     mr_rsi_period: int = 2
     mr_rsi_entry: float = 10.0          # دخول عندما RSI(2) أقل من هذا
@@ -112,17 +132,34 @@ class Config:
 
     @property
     def hold_bars(self) -> int:
+        if self.strategy == "sma_trend":
+            return 10 ** 9  # الخروج بالإشارة فقط
         return self.mr_max_hold_bars if self.strategy == "meanrev" else self.max_hold_bars
 
+    @property
+    def use_breakeven(self) -> bool:
+        return self.strategy != "sma_trend"
+
+    @property
+    def live_money(self) -> bool:
+        return not self.use_testnet and not self.dry_run
+
     def validate(self) -> None:
-        if not self.use_testnet:
-            raise ValueError("USE_TESTNET=false مرفوض في هذه المرحلة: البوت مخصص لـ Testnet فقط.")
-        if self.strategy not in ("breakout", "meanrev"):
-            raise ValueError("STRATEGY يجب أن يكون breakout أو meanrev")
+        if self.live_money:
+            if self.live_confirm != LIVE_CONFIRM_PHRASE:
+                raise ValueError(f"تداول بمال حقيقي يتطلب LIVE_TRADING_CONFIRM={LIVE_CONFIRM_PHRASE} صراحة.")
+            if self.allocated_capital > MAX_LIVE_CAPITAL_USDT:
+                raise ValueError(f"ALLOCATED_CAPITAL في الحساب الحقيقي لا يتجاوز {MAX_LIVE_CAPITAL_USDT} USDT.")
+        if self.strategy not in ("breakout", "meanrev", "sma_trend"):
+            raise ValueError("STRATEGY يجب أن يكون breakout أو meanrev أو sma_trend")
+        if not 0 < self.max_total_drawdown_pct <= 0.6:
+            raise ValueError("MAX_TOTAL_DRAWDOWN_PCT يجب أن يكون بين 0 و 60%")
+        if not 0 < self.sma_stop_pct < 1:
+            raise ValueError("SMA_STOP_PCT يجب أن يكون بين 0 و 1")
         if self.signal_data_source not in ("testnet", "mainnet"):
             raise ValueError("SIGNAL_DATA_SOURCE يجب أن يكون testnet أو mainnet")
         if not self.dry_run and (not self.api_key or not self.api_secret):
-            raise ValueError("DRY_RUN=false يتطلب مفاتيح Testnet في .env")
+            raise ValueError("DRY_RUN=false يتطلب مفاتيح API في .env (Testnet أو الحقيقي حسب USE_TESTNET)")
         if not 0 < self.risk_per_trade <= 0.01:
             raise ValueError("RISK_PER_TRADE يجب أن يكون بين 0 و 1%")
         if not 0 < self.daily_max_loss_pct <= 0.05:

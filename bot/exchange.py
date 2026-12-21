@@ -13,7 +13,8 @@ def build_trading_exchange(cfg) -> ccxt.binance:
         "timeout": 15000,
         "options": {"defaultType": "spot", "adjustForTimeDifference": True, "recvWindow": 10000},
     })
-    ex.set_sandbox_mode(True)  # Spot Testnet: testnet.binance.vision
+    if cfg.use_testnet:
+        ex.set_sandbox_mode(True)  # Spot Testnet: testnet.binance.vision
     return ex
 
 

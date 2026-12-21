@@ -93,7 +93,11 @@ class RiskManager:
             return 0.0, "invalid_stop_distance"
         # الرسوم ذهابًا وإيابًا تُحسب ضمن المخاطرة
         effective_risk_per_unit = risk_per_unit + entry * self.cfg.fee_rate * 2
-        qty_by_risk = (equity * self.cfg.risk_per_trade) / effective_risk_per_unit
+        if self.cfg.strategy == "sma_trend":
+            # تخصيص ثابت لكل عملة (MAX_POSITION_PCT) بدل حجم المخاطرة: الوقف كارثي لا تشغيلي
+            qty_by_risk = float("inf")
+        else:
+            qty_by_risk = (equity * self.cfg.risk_per_trade) / effective_risk_per_unit
         qty_by_cap = (equity * self.cfg.max_position_pct) / entry
         qty_by_cash = (self.cash * 0.98) / (entry * (1 + self.cfg.fee_rate))
         qty = max(0.0, min(qty_by_risk, qty_by_cap, qty_by_cash))

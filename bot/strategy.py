@@ -33,9 +33,31 @@ def _liquidity_blocks(liq: Dict[str, float], cfg) -> List[str]:
 
 
 def evaluate_entry(ltf: pd.DataFrame, htf: pd.DataFrame, liq: Dict[str, float], cfg) -> Signal:
+    if cfg.strategy == "sma_trend":
+        return evaluate_sma_trend(ltf, htf, liq, cfg)
     if cfg.strategy == "meanrev":
         return evaluate_meanrev(ltf, htf, liq, cfg)
     return evaluate_breakout(ltf, htf, liq, cfg)
+
+
+def evaluate_sma_trend(ltf: pd.DataFrame, htf: pd.DataFrame, liq: Dict[str, float], cfg) -> Signal:
+    """يومي: الشراء ما دام الإغلاق فوق متوسط sma_period. الخروج بإشارة الإغلاق تحته (exit_signal).
+    الوقف هنا كارثي فقط (sma_stop_pct) لحماية المركز من انهيار مفاجئ أثناء غياب البوت."""
+    if len(ltf) < cfg.sma_period + 2:
+        return Signal("NONE", ["insufficient_history"])
+    row = ltf.iloc[-1]
+    if pd.isna(row["sma_trend"]):
+        return Signal("NONE", ["nan_sma_trend"])
+    blocks: List[str] = []
+    if not row["close"] > row["sma_trend"]:
+        blocks.append("below_sma")
+    blocks += _liquidity_blocks(liq, cfg)
+    if blocks:
+        return Signal("NONE", blocks, bar_ts=int(row["ts"]))
+    price = float(row["close"])
+    atr_v = float(row["atr"]) if pd.notna(row["atr"]) else 0.0
+    return Signal("BUY", ["close_above_sma"], price=price, stop=price * (1 - cfg.sma_stop_pct),
+                  take_profit=price * 1000.0, atr=atr_v, bar_ts=int(row["ts"]))
 
 
 def evaluate_meanrev(ltf: pd.DataFrame, htf: pd.DataFrame, liq: Dict[str, float], cfg) -> Signal:
@@ -122,6 +144,10 @@ def evaluate_breakout(ltf: pd.DataFrame, htf: pd.DataFrame, liq: Dict[str, float
 def exit_signal(ltf: pd.DataFrame, cfg) -> Optional[str]:
     """خروج بالإشارة عند إغلاق الشمعة (يُنفَّذ فورًا في الحي، وعند افتتاح التالية في المحاكاة)."""
     row = ltf.iloc[-1]
+    if cfg.strategy == "sma_trend":
+        if pd.notna(row["sma_trend"]) and row["close"] < row["sma_trend"]:
+            return "sma_exit"
+        return None
     if cfg.strategy == "meanrev":
         if pd.notna(row["rsi_mr"]) and row["rsi_mr"] > cfg.mr_rsi_exit:
             return "mr_exit_rsi"

@@ -31,7 +31,7 @@ class Engine:
         self.exec_md = MarketData(self.trade_ex, cfg, log)    # أسعار منصة التنفيذ
         self.risk = RiskManager(cfg, self.db, log)
         self.exe = OrderExecutor(self.trade_ex, cfg, self.db, log)
-        self.mode = "DRY_RUN" if cfg.dry_run else "TESTNET"
+        self.mode = "DRY_RUN" if cfg.dry_run else ("TESTNET" if cfg.use_testnet else "LIVE")
         self.tf_s = self.trade_ex.parse_timeframe(cfg.timeframe)
         self.running = True
         self.last_snapshot = 0.0
@@ -284,7 +284,8 @@ class Engine:
         # 3) نقل الوقف إلى التعادل بعد ربح 1R
         r_unit = pos["entry_price"] - pos["initial_stop"]
         breakeven = pos["entry_price"] * (1 + 2 * self.cfg.fee_rate)
-        if pos["stop"] < breakeven and price >= pos["entry_price"] + self.cfg.breakeven_at_r * r_unit:
+        if (self.cfg.use_breakeven and pos["stop"] < breakeven
+                and price >= pos["entry_price"] + self.cfg.breakeven_at_r * r_unit):
             self.log.info(f"#{pos['id']}: move stop to breakeven {breakeven:.4f}")
             if not self.cfg.dry_run and pos["stop_order_id"]:
                 order = self.exe.cancel(symbol, pos["stop_order_id"])

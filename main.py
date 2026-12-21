@@ -59,7 +59,8 @@ def main() -> None:
     if cfg.dry_run:
         log.info("DRY_RUN=true: no orders will be sent to Binance (simulated fills).")
     else:
-        log.warning("DRY_RUN=false: REAL orders will be sent to Binance SPOT TESTNET.")
+        target = "Binance SPOT TESTNET" if cfg.use_testnet else "Binance SPOT LIVE (REAL MONEY)"
+        log.warning(f"DRY_RUN=false: REAL orders will be sent to {target}.")
     try:
         if args.once:
             code = Engine(cfg, log).run_once()

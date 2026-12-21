@@ -52,6 +52,7 @@ def add_ltf_indicators(df: pd.DataFrame, cfg) -> pd.DataFrame:
     out["rsi_mr"] = rsi(out["close"], cfg.mr_rsi_period)
     out["ema_exit"] = ema(out["close"], cfg.mr_exit_ema)
     out["ema_trend"] = ema(out["close"], cfg.mr_trend_ema)
+    out["sma_trend"] = out["close"].rolling(cfg.sma_period, min_periods=cfg.sma_period).mean()
     return out
 
 

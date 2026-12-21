@@ -87,6 +87,8 @@ class Backtester:
 
     def _prefilter(self, ltf: pd.DataFrame) -> np.ndarray:
         """شرط لازم رخيص لكل استراتيجية؛ يتخطى الحساب المكلف دون تغيير النتيجة."""
+        if self.cfg.strategy == "sma_trend":
+            return (ltf["close"] > ltf["sma_trend"]).to_numpy(copy=True)
         if self.cfg.strategy == "meanrev":
             return (ltf["rsi_mr"] < self.cfg.mr_rsi_entry).to_numpy(copy=True)
         return (ltf["close"] > ltf["prior_high"]).to_numpy(copy=True)
@@ -173,7 +175,8 @@ class Backtester:
                     continue
                 r_unit = pos.entry_price - pos.initial_stop
                 breakeven = pos.entry_price * (1 + 2 * cfg.fee_rate)
-                if pos.stop < breakeven and h >= pos.entry_price + cfg.breakeven_at_r * r_unit:
+                if (cfg.use_breakeven and pos.stop < breakeven
+                        and h >= pos.entry_price + cfg.breakeven_at_r * r_unit):
                     pos.stop = breakeven
                 reason = exit_signal(self.sym[symbol]["ltf"].iloc[i: i + 1], cfg)
                 if reason:
