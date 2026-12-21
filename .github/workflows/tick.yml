@@ -1,0 +1,31 @@
+# يوقظ البوت يوميًا على خادم PythonAnywhere (أوروبا) بعد إغلاق الشمعة اليومية.
+# GitHub نفسه لا يتصل بـ Binance؛ فقط يطلب صفحة /tick من الخادم.
+name: daily-tick
+
+on:
+  schedule:
+    - cron: "10 0 * * *"      # 00:10 UTC = 3:10 فجرًا بتوقيت السعودية
+  workflow_dispatch:
+
+concurrency:
+  group: daily-tick
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Wake the bot
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -sS -o out.txt -w "%{http_code}" --max-time 280 \
+              https://khaledsuhail23.eu.pythonanywhere.com/tick) || code=000
+            cat out.txt || true; echo; echo "HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 60
+          done
+          exit 1
