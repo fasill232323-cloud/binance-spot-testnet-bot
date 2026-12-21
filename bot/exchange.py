@@ -11,7 +11,8 @@ def build_trading_exchange(cfg) -> ccxt.binance:
         "secret": cfg.api_secret or None,
         "enableRateLimit": True,
         "timeout": 15000,
-        "options": {"defaultType": "spot", "adjustForTimeDifference": True, "recvWindow": 10000},
+        "options": {"defaultType": "spot", "fetchMarkets": ["spot"],
+                    "adjustForTimeDifference": True, "recvWindow": 10000},
     })
     if cfg.use_testnet:
         ex.set_sandbox_mode(True)  # Spot Testnet: testnet.binance.vision
@@ -22,7 +23,8 @@ def build_data_exchange(cfg, trading_exchange: ccxt.binance) -> ccxt.binance:
     if cfg.signal_data_source == "testnet":
         return trading_exchange
     # بيانات عامة من الحساب الحقيقي بلا مفاتيح إطلاقًا (قراءة فقط)
-    return ccxt.binance({"enableRateLimit": True, "timeout": 15000, "options": {"defaultType": "spot"}})
+    return ccxt.binance({"enableRateLimit": True, "timeout": 15000,
+                        "options": {"defaultType": "spot", "fetchMarkets": ["spot"]}})
 
 
 def call_with_retry(fn: Callable[..., Any], *args: Any, log=None, attempts: int = 5,
